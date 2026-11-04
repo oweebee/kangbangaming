@@ -2129,6 +2129,31 @@ export default function App() {
         </button>
       </div>
 
+      {/* 🔍 Filtre boards sidebar */}
+      <div style={{ padding: '0 8px 6px' }}>
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="var(--text-muted)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ position: 'absolute', left: 8, flexShrink: 0, opacity: 0.6, pointerEvents: 'none' }}>
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          <input
+            value={homeFilterText}
+            onChange={e => setHomeFilterText(e.target.value)}
+            placeholder={t('board.filter_placeholder') || 'Filtrer les boards…'}
+            style={{
+              width: '100%', boxSizing: 'border-box',
+              background: 'rgba(255,255,255,0.05)',
+              border: homeFilterText ? '1px solid rgba(192,87,10,0.5)' : '1px solid rgba(255,255,255,0.08)',
+              borderRadius: 7, padding: '5px 24px 5px 26px',
+              color: 'var(--text)', fontSize: 11,
+              outline: 'none', transition: 'border-color .15s',
+            }}
+          />
+          {homeFilterText && (
+            <button onClick={() => setHomeFilterText('')} style={{ position: 'absolute', right: 6, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0, opacity: 0.7 }}>✕</button>
+          )}
+        </div>
+      </div>
+
       {/* ⭐ Épinglés — section indépendante à taille fixe, affichée en premier (toujours en
           haut) ; ne partage plus son scroll avec "Mes boards" (avant : les deux défilaient
           ensemble en un seul bloc). Sa propre liste est plafonnée (maxHeight + scroll interne)
