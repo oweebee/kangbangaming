@@ -433,6 +433,7 @@ export default function App() {
   // zéro à chaque changement de board pour ne pas "fuiter" d'un board à l'autre
   // (même logique que showArchived plus haut).
   const [homeFilterText, setHomeFilterText] = useState('');
+  const [sidebarFilterText, setSidebarFilterText] = useState('');
   const [cardFilterText, setCardFilterText] = useState('');
   useEffect(() => {
     setCardFilterText('');
@@ -2136,20 +2137,20 @@ export default function App() {
             <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
           </svg>
           <input
-            value={homeFilterText}
-            onChange={e => setHomeFilterText(e.target.value)}
+            value={sidebarFilterText}
+            onChange={e => setSidebarFilterText(e.target.value)}
             placeholder={t('board.filter_placeholder') || 'Filtrer les boards…'}
             style={{
               width: '100%', boxSizing: 'border-box',
               background: 'rgba(255,255,255,0.05)',
-              border: homeFilterText ? '1px solid rgba(192,87,10,0.5)' : '1px solid rgba(255,255,255,0.08)',
+              border: sidebarFilterText ? '1px solid rgba(192,87,10,0.5)' : '1px solid rgba(255,255,255,0.08)',
               borderRadius: 7, padding: '5px 24px 5px 26px',
               color: 'var(--text)', fontSize: 11,
               outline: 'none', transition: 'border-color .15s',
             }}
           />
-          {homeFilterText && (
-            <button onClick={() => setHomeFilterText('')} style={{ position: 'absolute', right: 6, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0, opacity: 0.7 }}>✕</button>
+          {sidebarFilterText && (
+            <button onClick={() => setSidebarFilterText('')} style={{ position: 'absolute', right: 6, background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 13, lineHeight: 1, padding: 0, opacity: 0.7 }}>✕</button>
           )}
         </div>
       </div>
@@ -2166,7 +2167,7 @@ export default function App() {
             {t('board.pinned_section')}
           </div>
           <div style={{ maxHeight: pinnedH, overflowY: 'auto' }}>
-          {sortedBoards.filter(b => personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
+          {sortedBoards.filter(b => personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, sidebarFilterText)).map(b => (
           <div key={b.id}
             draggable
             onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setBoardDragId(b.id); }}
@@ -2230,7 +2231,7 @@ export default function App() {
               leur ordre reste celui de la section "suivis" (favOrder), qui est une
               liste distincte de l'ordre des boards perso (boardOrder) — les melanger
               dans le meme drag casserait les deux. */}
-          {pinnedFavBoards.filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
+          {pinnedFavBoards.filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, sidebarFilterText)).map(b => (
             <div key={b.id}
               onClick={() => { openPublicBoard(b); if (isMobile) setShowDrawer(false); }}
               style={{
@@ -2322,7 +2323,7 @@ export default function App() {
           minimum. */}
       <div style={{ flex: 1, minHeight: 140, overflowY: 'auto', padding: '6px 6px' }}>
         {/* Non-pinned boards */}
-        {sortedBoards.filter(b => !personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
+        {sortedBoards.filter(b => !personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, sidebarFilterText)).map(b => (
           <div key={b.id}
             draggable
             onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setBoardDragId(b.id); }}
@@ -2410,7 +2411,7 @@ export default function App() {
             {t('board.followed_public')}
           </div>
           <div style={{ maxHeight: '32vh', overflowY: 'auto' }}>
-          {unpinnedFavBoards.filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
+          {unpinnedFavBoards.filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, sidebarFilterText)).map(b => (
             <div key={b.id}
               draggable
               onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; setFavDragId(b.id); }}
