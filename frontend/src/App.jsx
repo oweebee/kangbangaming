@@ -313,6 +313,9 @@ export default function App() {
   const [showProfile, setShowProfile] = useState(false);
   const [showAppInfo, setShowAppInfo] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
+  const [pinnedH, setPinnedH] = useState(() => {
+    try { const v = parseInt(localStorage.getItem('sidebarPinnedH')); return v > 0 ? v : 200; } catch { return 200; }
+  });
 
   // Favorites (public boards pinned to sidebar)
   const [favBoards, setFavBoards] = useState([]);
@@ -2137,7 +2140,7 @@ export default function App() {
             <svg viewBox="0 0 24 24" width="8" height="8" fill="#f5c518" stroke="#f5c518" strokeWidth="1.5"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
             {t('board.pinned_section')}
           </div>
-          <div style={{ maxHeight: '28vh', overflowY: 'auto' }}>
+          <div style={{ maxHeight: pinnedH, overflowY: 'auto' }}>
           {sortedBoards.filter(b => personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
           <div key={b.id}
             draggable
@@ -2254,21 +2257,44 @@ export default function App() {
         </div>
       )}
 
+      {/* ── Séparateur draggable épinglés / Mes boards ───────────────────── */}
+      {(sortedBoards.some(b => personalFavIds.includes(b.id)) || pinnedFavBoards.length > 0) && sortedBoards.some(b => !personalFavIds.includes(b.id)) && (
+        <div
+          onMouseDown={e => {
+            e.preventDefault();
+            const startY = e.clientY;
+            const startH = pinnedH;
+            const onMove = ev => {
+              const next = Math.max(50, Math.min(520, startH + (ev.clientY - startY)));
+              setPinnedH(next);
+              try { localStorage.setItem('sidebarPinnedH', String(Math.round(next))); } catch {}
+            };
+            const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          }}
+          style={{
+            flexShrink: 0, padding: '3px 6px', cursor: 'row-resize',
+            display: 'flex', alignItems: 'center', gap: 6,
+            userSelect: 'none',
+          }}
+          title="Glisser pour redimensionner"
+        >
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: 0.4 }}>
+            <div style={{ width: 16, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
+            <div style={{ width: 16, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
+          </div>
+          <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
+        </div>
+      )}
+
       {/* Mes boards — première zone à se réduire et à afficher sa propre barre de défilement
           quand la place manque (priorité de scroll n°1). Les sections épinglés (au-dessus) et
           boards publics suivis / formulaire nouveau board (en dessous) gardent leur taille
           naturelle et ne défilent qu'en dernier recours, une fois cette zone déjà réduite à son
           minimum. */}
       <div style={{ flex: 1, minHeight: 140, overflowY: 'auto', padding: '6px 6px' }}>
-        {/* Séparateur épinglés / autres */}
-        {personalFavIds.length > 0 && sortedBoards.some(b => personalFavIds.includes(b.id)) && sortedBoards.some(b => !personalFavIds.includes(b.id)) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 4px 2px', margin: '2px 0 4px' }}>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-            <span style={{ fontSize: 9, color: 'var(--text-muted)', opacity: 0.5, textTransform: 'uppercase', letterSpacing: '0.06em', flexShrink: 0 }}>{t('board.my_boards_sep')}</span>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-          </div>
-        )}
-
         {/* Non-pinned boards */}
         {sortedBoards.filter(b => !personalFavIds.includes(b.id)).filter(b => showHiddenBoards ? true : !hiddenBoardIds.has(b.id)).filter(b => matchesFilter(b.name, homeFilterText)).map(b => (
           <div key={b.id}

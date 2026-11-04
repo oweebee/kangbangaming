@@ -5,3 +5,6 @@ backend/data/
 frontend/decode.mjs
 *.timestamp-*.mjs
 CONTEXTE-PROJET.md
+
+CONTEXT.md
+Suivi_IA_logs.md
