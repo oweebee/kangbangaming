@@ -2281,9 +2281,10 @@ export default function App() {
           title="Glisser pour redimensionner"
         >
           <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: 0.4 }}>
-            <div style={{ width: 16, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
-            <div style={{ width: 16, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
+          <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', flexShrink: 0, opacity: 0.6 }}>{t('board.my_boards_sep')}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: 0.35, flexShrink: 0 }}>
+            <div style={{ width: 10, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
+            <div style={{ width: 10, height: 1.5, borderRadius: 1, background: 'var(--text-muted)' }} />
           </div>
           <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
         </div>
