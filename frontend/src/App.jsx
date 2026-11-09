@@ -1157,7 +1157,7 @@ export default function App() {
     try {
       const res = await fetch(`${boardApi}/games`, {
         method: 'POST', headers: authHeaders(token),
-        body: JSON.stringify({ appid: game.appid, name: game.name, header_img: game.header_img, icon_img: game.icon_img, column: colId, type: game.type || 'steam', emoji: game.emoji || null, color: game.color ?? null, taskType: game.taskType || null, dueDate: game.dueDate || null, startDate: game.startDate || null, endDate: game.endDate || null, urgent: game.urgent ?? false, assignees: game.assignees ?? [], notes: game.notes ?? [], progress: game.progress ?? null }),
+        body: JSON.stringify({ appid: game.appid, name: game.name, header_img: game.header_img, icon_img: game.icon_img, column: colId, type: game.type || 'steam', emoji: game.emoji || null, color: game.color ?? null, taskType: game.taskType || null, dueDate: game.dueDate || null, startDate: game.startDate || null, endDate: game.endDate || null, dueTime: game.dueTime || null, startTime: game.startTime || null, endTime: game.endTime || null, urgent: game.urgent ?? false, done: game.done ?? false, assignees: game.assignees ?? [], notes: game.notes ?? [], progress: game.progress ?? null }),
       });
       if (!res.ok) {
         console.error('[addGame] HTTP', res.status);
@@ -1259,10 +1259,10 @@ export default function App() {
   const updateGame = async (updatedGame) => {
     if (!assertCanEdit()) return;
     const boardApi = getBoardApi();
-    const { appid, name, emoji, color, taskType, dueDate, startDate, endDate, urgent, assignees, notes, progress } = updatedGame;
+    const { appid, name, emoji, color, taskType, dueDate, startDate, endDate, dueTime, startTime, endTime, urgent, done, assignees, notes, progress } = updatedGame;
     await fetch(`${boardApi}/games/${appid}`, {
       method: 'PATCH', headers: authHeaders(token),
-      body: JSON.stringify({ name, emoji, color: color ?? null, taskType: taskType ?? null, dueDate: dueDate ?? null, startDate: startDate ?? null, endDate: endDate ?? null, urgent: urgent ?? false, assignees: assignees ?? [], notes: notes ?? [], progress: progress ?? null }),
+      body: JSON.stringify({ name, emoji, color: color ?? null, taskType: taskType ?? null, dueDate: dueDate ?? null, startDate: startDate ?? null, endDate: endDate ?? null, dueTime: dueTime ?? null, startTime: startTime ?? null, endTime: endTime ?? null, urgent: urgent ?? false, done: done ?? false, assignees: assignees ?? [], notes: notes ?? [], progress: progress ?? null }),
     });
     setGames(prev => prev.map(g => g.appid === appid ? { ...g, ...updatedGame } : g));
     if (updatedGame.dueDate || updatedGame.startDate || updatedGame.endDate) setDeadlineRefreshKey(k => k + 1);

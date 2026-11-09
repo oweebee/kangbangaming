@@ -30,12 +30,50 @@ function LibraryBadge() {
 //   initialGame  — when set, opens in edit mode (pre-fills fields)
 //   onSave       — called with updated game object in edit mode
 
+// Petits blocs de mise en page partagés par toutes les sections de la fenêtre unique.
+function Section({ title, help, optional, children, first }) {
+  const { t } = useLang();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: first ? 0 : 18, borderTop: first ? 'none' : '1px solid var(--border)' }}>
+      <div>
+        <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
+          {title} {optional && <span style={{ fontWeight: 400, fontSize: 12, opacity: 0.55 }}>{t('search.optional')}</span>}
+        </div>
+        {help && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3, lineHeight: 1.45 }}>{help}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, help, optional, children }) {
+  const { t } = useLang();
+  return (
+    <div>
+      <label style={{ display: 'block', fontSize: 13, color: 'var(--text-muted)', marginBottom: help ? 2 : 7 }}>
+        {label} {optional && <span style={{ opacity: 0.55 }}>{t('search.optional')}</span>}
+      </label>
+      {help && <div style={{ fontSize: 11, color: 'var(--text-muted)', opacity: 0.75, marginBottom: 7, lineHeight: 1.4 }}>{help}</div>}
+      {children}
+    </div>
+  );
+}
+
+// ── SearchModal ───────────────────────────────────────────────────────────────
+// Fenêtre UNIQUE de création / édition de carte (plus d'onglets) :
+//   1. Jeu Steam (facultatif) — boards personnalisés, création uniquement
+//   2. Carte (nom, icône, couleur / type de tâche) + aperçu
+//   3. Planning   4. Suivi   5. Notes
+// props:
+//   api, token, boardGames, onAdd, onRemove, onClose  — always
+//   customOnly   — board basé sur un jeu (pas de recherche Steam, types de tâche)
+//   initialGame  — when set, opens in edit mode (pre-fills fields)
+//   onSave       — called with updated game object in edit mode
+
 export default function SearchModal({ api, token, boardGames, onAdd, onRemove, onClose, customOnly, initialGame, onSave, isTaskBoard, appUsers = [], currentUser, defaultEmoji, defaultColor }) {
   const { t } = useLang();
   const isEditMode = !!initialGame;
-
-  const [tab, setTab] = useState(customOnly || isEditMode ? 'custom' : 'steam');
-  const [customSubTab, setCustomSubTab] = useState('notes'); // 'fiche' | 'notes'
+  const showSteamSection = !customOnly && !isEditMode;
 
   // Steam search
   const [query, setQuery] = useState('');
@@ -43,9 +81,10 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
   const [searchError, setSearchError] = useState('');
   const [loading, setLoading] = useState(false);
   const [added, setAdded] = useState(new Set(boardGames.map(g => g.appid)));
+  const [steamGame, setSteamGame] = useState(null); // jeu Steam choisi (sinon carte libre)
   const debounce = useRef(null);
 
-  // Custom card fields — pre-fill from initialGame in edit mode
+  // Card fields — pre-fill from initialGame in edit mode
   const [customName,     setCustomName]     = useState(initialGame?.name      || '');
   const [customEmoji,    setCustomEmoji]    = useState(initialGame?.emoji     || defaultEmoji || '🎮');
   const [customColor,    setCustomColor]    = useState(initialGame?.color     || defaultColor || '#66c0f4');
@@ -98,10 +137,15 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
     debounce.current = setTimeout(() => search(q), 350);
   };
 
-  const handleAdd = (game) => {
-    onAdd(game);
-    setAdded(prev => new Set([...prev, game.appid]));
-    onClose();
+  const selectSteamGame = (game) => {
+    setSteamGame(game);
+    setCustomName(game.name || '');
+    setQuery(''); setResults([]); setSearchError('');
+  };
+
+  const clearSteamGame = () => {
+    if (steamGame && customName === steamGame.name) setCustomName('');
+    setSteamGame(null);
   };
 
   const handleRemove = (game) => {
@@ -115,15 +159,7 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
     const finalNotes = notesDraft.trim()
       ? [...notes, { id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text: notesDraft.trim(), createdAt: new Date().toISOString(), editedAt: null }]
       : notes;
-    const gameData = {
-      appid:     initialGame?.appid || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name:      customName.trim(),
-      type:      'custom',
-      emoji:     customEmoji,
-      color:     !isTaskBoard ? customColor : undefined,
-      header_img: null,
-      icon_img:  null,
-      taskType:  customTaskType,
+    const common = {
       dueDate:   dateMode === 'single' ? (dueDate || null) : null,
       startDate: dateMode === 'period' ? (startDate || null) : null,
       endDate:   dateMode === 'period' ? (endDate || null) : null,
@@ -136,6 +172,31 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
       notes: finalNotes,
       progress,
     };
+    // Carte liée à un jeu Steam : mêmes champs que l'ajout Steam d'origine + fiche/notes
+    if (steamGame && !isEditMode) {
+      onAdd({
+        ...common,
+        appid:      steamGame.appid,
+        name:       customName.trim(),
+        type:       'steam',
+        header_img: steamGame.header_img || null,
+        icon_img:   steamGame.icon_img || null,
+        emoji: null, color: null, taskType: null,
+      });
+      onClose();
+      return;
+    }
+    const gameData = {
+      ...common,
+      appid:     initialGame?.appid || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name:      customName.trim(),
+      type:      'custom',
+      emoji:     customEmoji,
+      color:     !isTaskBoard ? customColor : undefined,
+      header_img: null,
+      icon_img:  null,
+      taskType:  customTaskType,
+    };
     if (isEditMode && onSave) {
       onSave({ ...initialGame, ...gameData });
     } else {
@@ -144,194 +205,136 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
     onClose();
   };
 
-  // Fermeture via la croix OU le fond assombri : en mode édition d'une carte perso
-  // avec un nom valide, on enregistre d'abord (même effet que le bouton "Enregistrer")
-  // avant de fermer — sinon un clic à l'extérieur perdait silencieusement les
-  // modifs en cours. En mode création (pas encore de carte existante) ou onglet
-  // Steam (rien à "enregistrer" par ce biais), on ferme simplement comme avant.
+  // Fermeture via la croix OU le fond assombri : comportement inchangé — si un nom
+  // est saisi, on enregistre d'abord (même effet que le bouton principal).
   const handleClose = () => {
-    if (tab === 'custom' && customName.trim()) {
-      handleSubmitCustom();
-    } else {
-      onClose();
-    }
+    if (customName.trim()) handleSubmitCustom();
+    else onClose();
   };
 
-  const tabStyle = (active) => ({
-    flex: 1, padding: '11px 0', background: 'none',
-    border: 'none', borderBottom: active ? '2px solid var(--accent)' : '2px solid transparent',
-    color: active ? 'var(--text)' : 'var(--text-muted)',
-    fontWeight: active ? 700 : 400, fontSize: 15, cursor: 'pointer',
-    transition: 'all .15s',
-  });
-
   const inputStyle = {
-    width: '100%', boxSizing: 'border-box', padding: '11px 14px',
+    width: '100%', boxSizing: 'border-box', padding: '10px 13px',
     background: 'var(--surface2)', border: '1px solid var(--border)',
-    borderRadius: 8, color: 'var(--text)', fontSize: 15, outline: 'none',
+    borderRadius: 8, color: 'var(--text)', fontSize: 14, outline: 'none',
   };
 
   // Live preview derived values
-  const previewTt = customTaskType ? getTaskType(customTaskType) : null;
+  const previewTt = !steamGame && customTaskType ? getTaskType(customTaskType) : null;
   const PreviewIcon = previewTt?.FallbackIcon;
+  const showColor = !isTaskBoard && !steamGame;
+  const submitLabel = steamGame ? t('search.create_game') : customOnly ? t('search.create_task') : t('search.create_card');
 
   return (
     <ModalBackdrop onClose={handleClose}>
       <div style={{
         background: 'var(--surface)', border: '1px solid var(--border)',
-        borderRadius: 14, width: 600, maxWidth: '90vw',
-        // Hauteur dictée par le contenu (pas de valeur fixe) : exploite la place dispo à
-        // l'écran, plafonnée à 90vh — barre de défilement interne seulement si le contenu
-        // dépasse réellement cette limite.
+        borderRadius: 14, width: 640, maxWidth: '92vw',
         maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
       }}>
         {/* Header */}
-        <div style={{ padding: '16px 20px 0', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-            <span style={{ fontWeight: 700, fontSize: 17 }}>
-              {isEditMode ? t('search.header_edit') : t('search.header_add')}
-            </span>
-            <button onClick={handleClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>✕</button>
-          </div>
-          {/* Tabs — hidden in edit mode or customOnly */}
-          {!customOnly && !isEditMode && (
-            <div style={{ display: 'flex' }}>
-              <button style={tabStyle(tab === 'steam')} onClick={() => setTab('steam')}>
-                <svg viewBox="0 0 496 512" xmlns="http://www.w3.org/2000/svg" style={{ width: 13, height: 13, fill: 'currentColor', marginRight: 5, verticalAlign: 'middle' }}>
-                  <path d="M496 256c0 137-111.2 248-248.4 248-113.8 0-209.7-76.3-239-180.4l95.2 39.3c6.4 32.1 34.9 56.4 68.9 56.4 38.2 0 69.1-31.1 68.9-69.3l84.5-60.2c52.1 1.3 95.8-40.9 95.8-93.5 0-51.6-42-93.5-93.7-93.5s-93.7 42-93.7 93.5v1.2L176.6 279c-15.5-.9-30.7 3.4-43.5 12.1L0 236.1C10.2 108.4 117.1 8 247.6 8 384.8 8 496 119 496 256z"/>
-                </svg>
-                {t('search.tab_steam')}
-              </button>
-              <button style={tabStyle(tab === 'custom')} onClick={() => setTab('custom')}>
-                {t('search.tab_custom')}
-              </button>
-            </div>
-          )}
+        <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', flexShrink: 0, display: 'flex', alignItems: 'center' }}>
+          <span style={{ fontWeight: 700, fontSize: 17 }}>
+            {isEditMode ? t('search.header_edit') : t('search.header_add')}
+          </span>
+          <button onClick={handleClose} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: 22, cursor: 'pointer', lineHeight: 1 }}>✕</button>
         </div>
 
-        {/* ── Steam tab ── */}
-        {tab === 'steam' && (
-          <>
-            <div style={{ padding: '14px 20px 10px', flexShrink: 0 }}>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <svg viewBox="0 0 496 512" xmlns="http://www.w3.org/2000/svg" style={{ position: 'absolute', left: 13, width: 15, height: 15, fill: 'var(--accent)', pointerEvents: 'none', flexShrink: 0 }}>
-                  <path d="M496 256c0 137-111.2 248-248.4 248-113.8 0-209.7-76.3-239-180.4l95.2 39.3c6.4 32.1 34.9 56.4 68.9 56.4 38.2 0 69.1-31.1 68.9-69.3l84.5-60.2c52.1 1.3 95.8-40.9 95.8-93.5 0-51.6-42-93.5-93.7-93.5s-93.7 42-93.7 93.5v1.2L176.6 279c-15.5-.9-30.7 3.4-43.5 12.1L0 236.1C10.2 108.4 117.1 8 247.6 8 384.8 8 496 119 496 256z"/>
-                </svg>
-                <input
-                  autoFocus type="search"
-                  placeholder={t('search.steam_ph')}
-                  value={query} onChange={handleInput}
-                  style={{ ...inputStyle, paddingLeft: 38 }}
-                />
-              </div>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '0 20px 20px' }}>
-              {loading && <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 36, fontSize: 14 }}>{t('search.loading')}</div>}
-              {!loading && searchError && (
-                <div style={{ textAlign: 'center', color: '#ff6b6b', padding: 36, fontSize: 14, lineHeight: 1.6 }}>
-                  {t('search.error')}<br/>
-                  <span style={{ fontSize: 12, opacity: .8 }}>{searchError}</span>
-                </div>
-              )}
-              {!loading && !searchError && query && results.length === 0 && (
-                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 36, fontSize: 14 }}>{t('search.no_results')}</div>
-              )}
-              {!loading && !query && (
-                <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 36, fontSize: 14, lineHeight: 1.8 }}>
-                  {t('search.hint').split('\n').map((line, i) => <span key={i}>{line}{i === 0 && <br/>}</span>)}
-                </div>
-              )}
-              {results.map(game => {
-                const isAdded = added.has(game.appid);
-                return (
-                  <div key={game.appid} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-                    <img src={game.header_img} alt={game.name}
-                      style={{ width: 104, height: 49, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }}
-                      onError={e => { e.target.style.display = 'none'; }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 4, flexWrap: 'wrap' }}>
-                        <span style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{game.name}</span>
-                        {game.in_library && <LibraryBadge />}
-                      </div>
-                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-                        {game.in_library && game.playtime_hours > 0 ? `⏱ ${game.playtime_hours}h` : game.in_library ? t('search.never_played') : ''}
-                      </div>
-                    </div>
-                    {isAdded ? (
-                      <button onClick={() => handleRemove(game)}
-                        style={{ background: 'var(--surface3)', border: '1px solid var(--border)', borderRadius: 7, padding: '6px 12px', color: 'var(--text-muted)', fontSize: 13, cursor: 'pointer', flexShrink: 0 }}>
-                        {t('search.remove')}
-                      </button>
-                    ) : (
-                      <button onClick={() => handleAdd(game)}
-                        style={{ background: 'var(--accent)', border: 'none', borderRadius: 7, padding: '6px 12px', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}>
-                        {t('search.add')}
-                      </button>
-                    )}
+        {/* Corps unique défilant */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '18px 22px 20px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+
+          {/* ── 1. Jeu Steam (facultatif) ── */}
+          {showSteamSection && (
+            <Section first title={t('search.sec_game')} optional help={t('search.help_game')}>
+              {steamGame ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 8, background: 'var(--surface2)', border: '1px solid var(--accent)', borderRadius: 9 }}>
+                  {steamGame.header_img && <img src={steamGame.header_img} alt="" style={{ width: 92, height: 43, objectFit: 'cover', borderRadius: 5, flexShrink: 0 }} onError={e => { e.target.style.display = 'none'; }} />}
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{steamGame.name}</span>
+                    {steamGame.in_library && <LibraryBadge />}
                   </div>
-                );
-              })}
-            </div>
-          </>
-        )}
+                  <button onClick={clearSteamGame} style={{ background: 'var(--surface3)', border: '1px solid var(--border)', borderRadius: 7, padding: '5px 11px', color: 'var(--text-muted)', fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
+                    {t('search.game_change')}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <svg viewBox="0 0 496 512" xmlns="http://www.w3.org/2000/svg" style={{ position: 'absolute', left: 12, width: 15, height: 15, fill: 'var(--accent)', pointerEvents: 'none' }}>
+                      <path d="M496 256c0 137-111.2 248-248.4 248-113.8 0-209.7-76.3-239-180.4l95.2 39.3c6.4 32.1 34.9 56.4 68.9 56.4 38.2 0 69.1-31.1 68.9-69.3l84.5-60.2c52.1 1.3 95.8-40.9 95.8-93.5 0-51.6-42-93.5-93.7-93.5s-93.7 42-93.7 93.5v1.2L176.6 279c-15.5-.9-30.7 3.4-43.5 12.1L0 236.1C10.2 108.4 117.1 8 247.6 8 384.8 8 496 119 496 256z"/>
+                    </svg>
+                    <input autoFocus type="search" placeholder={t('search.steam_ph')} value={query} onChange={handleInput} style={{ ...inputStyle, paddingLeft: 36 }} />
+                  </div>
+                  {query && (
+                    <div style={{ maxHeight: 250, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: '0 10px' }}>
+                      {loading && <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 20, fontSize: 13 }}>{t('search.loading')}</div>}
+                      {!loading && searchError && (
+                        <div style={{ textAlign: 'center', color: '#ff6b6b', padding: 20, fontSize: 13, lineHeight: 1.6 }}>
+                          {t('search.error')}<br/><span style={{ fontSize: 12, opacity: .8 }}>{searchError}</span>
+                        </div>
+                      )}
+                      {!loading && !searchError && results.length === 0 && (
+                        <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 20, fontSize: 13 }}>{t('search.no_results')}</div>
+                      )}
+                      {!loading && results.map(game => {
+                        const isAdded = added.has(game.appid);
+                        return (
+                          <div key={game.appid}
+                            onClick={() => !isAdded && selectSteamGame(game)}
+                            style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--border)', cursor: isAdded ? 'default' : 'pointer' }}>
+                            <img src={game.header_img} alt={game.name} style={{ width: 92, height: 43, objectFit: 'cover', borderRadius: 5, flexShrink: 0, opacity: isAdded ? 0.5 : 1 }} onError={e => { e.target.style.display = 'none'; }} />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 3, flexWrap: 'wrap' }}>
+                                <span style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{game.name}</span>
+                                {game.in_library && <LibraryBadge />}
+                              </div>
+                              <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                                {isAdded ? t('search.on_board') : game.in_library && game.playtime_hours > 0 ? `⏱ ${game.playtime_hours}h` : game.in_library ? t('search.never_played') : ''}
+                              </div>
+                            </div>
+                            {isAdded ? (
+                              <button onClick={e => { e.stopPropagation(); handleRemove(game); }}
+                                style={{ background: 'var(--surface3)', border: '1px solid var(--border)', borderRadius: 7, padding: '5px 11px', color: 'var(--text-muted)', fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>
+                                {t('search.remove')}
+                              </button>
+                            ) : (
+                              <span style={{ background: 'var(--accent)', borderRadius: 7, padding: '5px 11px', color: '#fff', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>
+                                {t('search.add')}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </Section>
+          )}
 
-        {/* ── Custom / edit tab ── */}
-        {tab === 'custom' && (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-
-          {/* ── Sous-onglets Fiche / Notes — visibles aussi à la création pour permettre
-                 d'ajouter une première note dès la création de la carte/tâche ── */}
-          <div style={{ display: 'flex', borderBottom: '1px solid var(--border)', padding: '0 22px', flexShrink: 0 }}>
-            {[
-              { id: 'fiche', label: t('search.subtab_sheet') },
-              { id: 'notes', label: `${t('game.tab_notes').replace('📝 ', '')}${notes.length > 0 ? ` (${notes.length})` : ''}` },
-            ].map(tab => (
-              <button key={tab.id} onClick={() => setCustomSubTab(tab.id)} style={{
-                background: 'none', border: 'none',
-                borderBottom: customSubTab === tab.id ? '2px solid var(--accent)' : '2px solid transparent',
-                padding: '9px 14px', color: customSubTab === tab.id ? 'var(--text)' : 'var(--text-muted)',
-                fontWeight: customSubTab === tab.id ? 700 : 400, fontSize: 13,
-                cursor: 'pointer', marginBottom: -1, transition: 'color .15s',
-              }}>{tab.label}</button>
-            ))}
-          </div>
-
-          {/* ── Fiche / Notes empilés dans la même cellule de grille : les deux restent
-                 montés en permanence, seule la visibilité change. Ainsi la hauteur de la
-                 modale est dictée par le plus grand des deux (systématiquement "Fiche",
-                 plus complet) et ne varie plus quand on change d'onglet — avant, passer sur
-                 "Notes" (souvent vide à la création) faisait rapetisser toute la modale. ── */}
-          <div style={{ flex: 1, display: 'grid', overflow: 'hidden' }}>
-          <div style={{
-            gridArea: '1 / 1', overflowY: 'auto', padding: '20px 22px 16px', display: 'flex', flexDirection: 'column', gap: 18,
-            visibility: customSubTab === 'fiche' ? 'visible' : 'hidden',
-            pointerEvents: customSubTab === 'fiche' ? 'auto' : 'none',
-          }}>
-            {!isEditMode && (
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)' }}>
-                {t('search.custom_desc')}
-              </p>
-            )}
-
-            {/* ── Live preview ── */}
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
+          {/* ── 2. Carte : aperçu + identité ── */}
+          <Section first={!showSteamSection} title={t('search.sec_card')}>
+            <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              {/* Aperçu en temps réel */}
               <div style={{
                 background: 'var(--surface2)',
-                // Aperçu en temps réel : type de tâche > couleur perso choisie (boards personnalisés) > bordure neutre par défaut
-                border: previewTt ? `1.5px solid ${previewTt.border}` : !isTaskBoard ? `1.5px solid ${customColor}` : '1px solid var(--border)',
-                borderRadius: 9, width: 185, overflow: 'hidden',
+                border: steamGame ? '1px solid var(--border)' : previewTt ? `1.5px solid ${previewTt.border}` : showColor ? `1.5px solid ${customColor}` : '1px solid var(--border)',
+                borderRadius: 9, width: 170, overflow: 'hidden', flexShrink: 0, margin: '0 auto',
               }}>
                 <div style={{ width: '100%', position: 'relative' }}>
-                  {previewTt ? (
+                  {steamGame ? (
+                    steamGame.header_img
+                      ? <img src={steamGame.header_img} alt="" style={{ width: '100%', height: 'auto', display: 'block' }} />
+                      : <div style={{ width: '100%', height: 80, background: '#1b2838' }} />
+                  ) : previewTt ? (
                     previewTt.img ? (
                       <img src={previewTt.img} alt={previewTt.label} style={{ width: '100%', height: 'auto', display: 'block' }} />
                     ) : (
-                      <div style={{ width: '100%', height: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#111,#1a1a1a)' }}>
+                      <div style={{ width: '100%', height: 92, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg,#111,#1a1a1a)' }}>
                         {PreviewIcon ? <PreviewIcon /> : <span style={{ fontSize: 32 }}>{previewTt.emoji}</span>}
                       </div>
                     )
                   ) : (
-                    <div style={{ width: '100%', height: 100, background: 'linear-gradient(135deg,#1a1a2e,#16213e,#0f3460)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 50 }}>
+                    <div style={{ width: '100%', height: 92, background: 'linear-gradient(135deg,#1a1a2e,#16213e,#0f3460)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 46 }}>
                       {customEmoji}
                     </div>
                   )}
@@ -344,83 +347,64 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
                     }}>{(previewTt.labelKey ? t(previewTt.labelKey) : previewTt.label).toUpperCase()}</div>
                   )}
                 </div>
-                <div style={{ padding: '8px 10px' }}>
+                <div style={{ padding: '7px 10px' }}>
                   <div style={{ fontWeight: 600, fontSize: 13, color: customName ? 'var(--text)' : 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {customName || (customOnly ? t('search.ph_task') : t('search.ph_card'))}
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* ── Emoji picker — hidden when type is set ── */}
-            {!customTaskType && (
-              <div>
-                <label style={{ display: 'block', fontSize: 14, color: 'var(--text-muted)', marginBottom: 9 }}>{t('search.icon_label')}</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <button
-                    onClick={() => setShowEmojiPicker(p => !p)}
-                    style={{
-                      width: 50, height: 50, fontSize: 26, background: 'var(--surface2)',
-                      border: '2px solid var(--accent)', borderRadius: 9, cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    }}
-                  >{customEmoji}</button>
-                  <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{t('search.icon_click')}</span>
-                </div>
-                {showEmojiPicker && (
-                  <div style={{ marginTop: 10 }}>
-                    <EmojiPicker current={customEmoji} onSelect={e => { setCustomEmoji(e); setShowEmojiPicker(false); }}
-                      columns={10} gap={4} btnSize={34} emojiFontSize={18} maxHeight={260} padding={10}
-                      catMarginBottom={10} catFontSize={10} catFontWeight={700} catLetterSpacing="0.06em" catLabelMarginBottom={5} />
-                  </div>
+              {/* Champs d'identité */}
+              <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <Field label={customOnly ? t('search.name_task') : t('search.name_card')} help={t('search.help_name')}>
+                  <input
+                    autoFocus={!showSteamSection}
+                    value={customName}
+                    onChange={e => setCustomName(e.target.value)}
+                    onKeyDown={e => e.key === 'Enter' && handleSubmitCustom()}
+                    placeholder={customOnly ? t('search.input_ph_task') : t('search.input_ph_card')}
+                    style={inputStyle}
+                  />
+                </Field>
+
+                {/* Icône — masquée si un type de tâche ou un jeu Steam fournit déjà l'image */}
+                {!customTaskType && !steamGame && (
+                  <Field label={t('search.icon_label')} help={t('search.help_icon')}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <button
+                        onClick={() => setShowEmojiPicker(p => !p)}
+                        style={{ width: 44, height: 44, fontSize: 24, background: 'var(--surface2)', border: '2px solid var(--accent)', borderRadius: 9, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      >{customEmoji}</button>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('search.icon_click')}</span>
+                    </div>
+                  </Field>
+                )}
+
+                {showColor && (
+                  <Field label={t('search.color_label')} help={t('search.help_color')}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <input type="color" value={customColor} onChange={e => setCustomColor(e.target.value)}
+                        style={{ width: 40, height: 32, padding: 2, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer' }} />
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {['#66c0f4','#f5c518','#3db86a','#e05555','#c090f0','#f0a030','#55b8e0','#e87890'].map(c => (
+                          <button key={c} onClick={() => setCustomColor(c)} style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: customColor === c ? '2px solid #fff' : '2px solid transparent', cursor: 'pointer', padding: 0 }} />
+                        ))}
+                      </div>
+                    </div>
+                  </Field>
                 )}
               </div>
-            )}
-
-            {/* ── Name ── */}
-            <div>
-              <label style={{ display: 'block', fontSize: 14, color: 'var(--text-muted)', marginBottom: 7 }}>
-                {customOnly ? t('search.name_task') : t('search.name_card')}
-              </label>
-              <input
-                autoFocus
-                value={customName}
-                onChange={e => setCustomName(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleSubmitCustom()}
-                placeholder={customOnly ? t('search.input_ph_task') : t('search.input_ph_card')}
-                style={inputStyle}
-              />
             </div>
 
-            {/* ── Couleur de la carte (boards personnalisés uniquement) ── */}
-            {!isTaskBoard && (
-              <div>
-                <label style={{ display: 'block', fontSize: 14, color: 'var(--text-muted)', marginBottom: 9 }}>
-                  {t('search.color_label')}
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <input
-                    type="color"
-                    value={customColor}
-                    onChange={e => setCustomColor(e.target.value)}
-                    style={{ width: 40, height: 32, padding: 2, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer' }}
-                  />
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {['#66c0f4','#f5c518','#3db86a','#e05555','#c090f0','#f0a030','#55b8e0','#e87890'].map(c => (
-                      <button key={c} onClick={() => setCustomColor(c)} style={{ width: 22, height: 22, borderRadius: '50%', background: c, border: customColor === c ? '2px solid #fff' : '2px solid transparent', cursor: 'pointer', padding: 0 }} />
-                    ))}
-                  </div>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace' }}>{customColor}</span>
-                </div>
-              </div>
+            {showEmojiPicker && !customTaskType && !steamGame && (
+              <EmojiPicker current={customEmoji} onSelect={e => { setCustomEmoji(e); setShowEmojiPicker(false); }}
+                columns={10} gap={4} btnSize={34} emojiFontSize={18} maxHeight={260} padding={10}
+                catMarginBottom={10} catFontSize={10} catFontWeight={700} catLetterSpacing="0.06em" catLabelMarginBottom={5} />
             )}
 
-            {/* ── Task type selector (Steam boards only) ── */}
+            {/* Type de tâche (boards basés sur un jeu) */}
             {customOnly && (
-              <div>
-                <label style={{ display: 'block', fontSize: 14, color: 'var(--text-muted)', marginBottom: 10 }}>
-                  {t('search.type_label')} <span style={{ opacity: 0.55 }}>{t('search.optional')}</span>
-                </label>
+              <Field label={t('search.type_label')} optional help={t('search.help_type')}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {TASK_TYPES.map(taskTy => {
                     const active = customTaskType === taskTy.id;
@@ -428,12 +412,10 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
                       <button key={taskTy.id}
                         onClick={() => setCustomTaskType(active ? null : taskTy.id)}
                         style={{
-                          display: 'flex', alignItems: 'center', gap: 7,
-                          padding: '8px 14px',
+                          display: 'flex', alignItems: 'center', gap: 7, padding: '7px 13px',
                           background: active ? taskTy.bg : 'var(--surface2)',
                           border: active ? `2px solid ${taskTy.border}` : '2px solid var(--border)',
-                          borderRadius: 22,
-                          color: active ? taskTy.textColor : 'var(--text-muted)',
+                          borderRadius: 22, color: active ? taskTy.textColor : 'var(--text-muted)',
                           fontSize: 13, fontWeight: active ? 700 : 500,
                           cursor: 'pointer', transition: 'all .15s', whiteSpace: 'nowrap',
                           boxShadow: active ? `0 0 8px ${taskTy.border}` : 'none',
@@ -445,85 +427,56 @@ export default function SearchModal({ api, token, boardGames, onAdd, onRemove, o
                     );
                   })}
                 </div>
-              </div>
+              </Field>
             )}
+          </Section>
 
-            {/* ── Date ── */}
+          {/* ── 3. Planning ── */}
+          <Section title={t('search.sec_planning')} optional help={t('search.help_planning')}>
             <DatePicker
-              dateMode={dateMode}
-              onDateModeChange={setDateMode}
-              dueDate={dueDate}
-              onDueDateChange={setDueDate}
-              dueTime={dueTime}
-              onDueTimeChange={setDueTime}
-              startDate={startDate}
-              onStartDateChange={setStartDate}
-              startTime={startTime}
-              onStartTimeChange={setStartTime}
-              endDate={endDate}
-              onEndDateChange={setEndDate}
-              endTime={endTime}
-              onEndTimeChange={setEndTime}
+              dateMode={dateMode} onDateModeChange={setDateMode}
+              dueDate={dueDate} onDueDateChange={setDueDate}
+              dueTime={dueTime} onDueTimeChange={setDueTime}
+              startDate={startDate} onStartDateChange={setStartDate}
+              startTime={startTime} onStartTimeChange={setStartTime}
+              endDate={endDate} onEndDateChange={setEndDate}
+              endTime={endTime} onEndTimeChange={setEndTime}
             />
+          </Section>
 
-            {/* ── Terminée + Urgent ── */}
-            <StatusToggles
-              isDone={done}
-              onToggleDone={() => setDone(v => !v)}
-              isUrgent={urgent}
-              onToggleUrgent={() => setUrgent(v => !v)}
-            />
-
-            {/* ── Assignées (boards Steam seulement) ── */}
+          {/* ── 4. Suivi ── */}
+          <Section title={t('search.sec_status')} help={t('search.help_status')}>
+            <StatusToggles isDone={done} onToggleDone={() => setDone(v => !v)} isUrgent={urgent} onToggleUrgent={() => setUrgent(v => !v)} />
             {isTaskBoard && appUsers.length > 0 && (
-              <div>
-                <label style={{ display: 'block', fontSize: 14, color: 'var(--text-muted)', marginBottom: 10 }}>
-                  {t('search.assignees')} <span style={{ opacity: 0.55 }}>{t('search.optional')}</span>
-                </label>
-                <AssigneeEditor
-                  assignees={assignees}
-                  appUsers={appUsers}
-                  onUpdateAssignees={setAssignees}
-                />
-              </div>
+              <Field label={t('search.assignees')} optional help={t('search.help_assignees')}>
+                <AssigneeEditor assignees={assignees} appUsers={appUsers} onUpdateAssignees={setAssignees} />
+              </Field>
             )}
-
-            {/* ── Progress ── */}
             <ProgressSlider value={progress} onChange={setProgress} compact />
+          </Section>
 
-          </div>
-          {/* end panneau Fiche */}
-
-          {/* ── Sous-onglet Notes ── */}
-          <div style={{
-            gridArea: '1 / 1', overflowY: 'auto', padding: '16px 22px',
-            visibility: customSubTab === 'notes' ? 'visible' : 'hidden',
-            pointerEvents: customSubTab === 'notes' ? 'auto' : 'none',
-          }}>
+          {/* ── 5. Notes ── */}
+          <Section title={`${t('search.sec_notes')}${notes.length > 0 ? ` (${notes.length})` : ''}`} optional help={t('search.help_notes')}>
             <NotesSection notes={notes} onSave={setNotes} onDraftChange={setNotesDraft} compact={false} token={token} currentUser={currentUser} appUsers={appUsers} />
-          </div>
-          </div> {/* end grille Fiche/Notes */}
+          </Section>
+        </div>
 
-          {/* ── Submit sticky — uniquement en création. En édition, la croix et le clic
-                 hors zone enregistrent déjà automatiquement (cf. handleClose) : un bouton
-                 "Enregistrer" séparé y serait redondant. En création on le garde : fermer
-                 la modale par erreur ne doit jamais créer une carte/tâche involontairement. ── */}
-          {!isEditMode && (
-            <div style={{ flexShrink: 0, padding: '14px 22px', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
-              <button
-                onClick={handleSubmitCustom}
-                disabled={!customName.trim()}
-                style={{
-                  width: '100%', padding: '14px', background: 'var(--accent)', border: 'none', borderRadius: 9,
-                  color: '#fff', fontWeight: 700, fontSize: 17,
-                  cursor: customName.trim() ? 'pointer' : 'not-allowed',
-                  opacity: customName.trim() ? 1 : 0.5,
-                }}
-              >
-                {customOnly ? t('search.create_task') : t('search.create_card')}
-              </button>
-            </div>
-          )}
+        {/* ── Bouton principal sticky — création uniquement (en édition, la croix et le
+               clic hors zone enregistrent déjà, cf. handleClose) ── */}
+        {!isEditMode && (
+          <div style={{ flexShrink: 0, padding: '12px 22px', borderTop: '1px solid var(--border)', background: 'var(--surface)' }}>
+            <button
+              onClick={handleSubmitCustom}
+              disabled={!customName.trim()}
+              style={{
+                width: '100%', padding: '13px', background: 'var(--accent)', border: 'none', borderRadius: 9,
+                color: '#fff', fontWeight: 700, fontSize: 16,
+                cursor: customName.trim() ? 'pointer' : 'not-allowed',
+                opacity: customName.trim() ? 1 : 0.5,
+              }}
+            >
+              {submitLabel}
+            </button>
           </div>
         )}
       </div>
