@@ -1972,6 +1972,45 @@ async function enrichPlaytime(games, userId) {
 
 // ── Steam routes ──────────────────────────────────────────────────────────────
 
+// ── Repli recherche Steam : liste officielle des jeux (IStoreService/GetAppList)
+// Utilisé quand store.steampowered.com/api/storesearch refuse la requête (403 vu
+// en prod depuis l'IP du serveur). Passe par api.steampowered.com + clé API.
+// Liste complète paginée, gardée en mémoire 24 h.
+let _appListCache = null, _appListAt = 0, _appListLoading = null;
+async function getSteamAppList(apiKey) {
+  if (_appListCache && Date.now() - _appListAt < 24 * 3600 * 1000) return _appListCache;
+  if (_appListLoading) return _appListLoading;
+  _appListLoading = (async () => {
+    const apps = [];
+    let last = 0;
+    for (let page = 0; page < 20; page++) {
+      const data = await steamFetch(`https://api.steampowered.com/IStoreService/GetAppList/v1/?key=${apiKey}&include_games=true&max_results=50000&last_appid=${last}`);
+      const r = data?.response || {};
+      for (const a of (r.apps || [])) if (a.name) apps.push({ id: a.appid, name: a.name, lower: a.name.toLowerCase() });
+      if (!r.have_more_results || !r.last_appid) break;
+      last = r.last_appid;
+    }
+    console.log(`[steam/applist] ${apps.length} jeux charges`);
+    _appListCache = apps; _appListAt = Date.now();
+    return apps;
+  })().finally(() => { _appListLoading = null; });
+  return _appListLoading;
+}
+
+async function searchSteamAppList(apiKey, q) {
+  const list = await getSteamAppList(apiKey);
+  const needle = q.trim().toLowerCase();
+  const hits = [];
+  for (const a of list) {
+    const i = a.lower.indexOf(needle);
+    if (i === -1) continue;
+    // Score : nom exact > commence par > contient ; puis nom le plus court
+    hits.push({ a, score: (a.lower === needle ? 0 : i === 0 ? 1 : 2) * 1000 + a.lower.length });
+  }
+  hits.sort((x, y) => x.score - y.score);
+  return hits.slice(0, 20).map(h => ({ id: h.a.id, name: h.a.name }));
+}
+
 app.get('/api/steam/search', requireAuth, async (req, res) => {
   const { q } = req.query;
   if (!q) return res.status(400).json({ error: 'Missing query' });
@@ -1982,17 +2021,29 @@ app.get('/api/steam/search', requireAuth, async (req, res) => {
     // appdetails, appreviews, wishlistdata) envoient déjà un UA navigateur.
     // Alignement de cohérence + log explicite de la cause en cas d'échec :
     // avant, l'erreur partait en {error} silencieux et le front plantait dessus.
-    const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'en-US,en;q=0.9' } });
-    const body = await r.text();
-    if (!r.ok) {
-      console.error(`[steam/search] HTTP ${r.status} q="${q}" body=${body.slice(0, 200)}`);
-      return res.status(502).json({ error: `Steam store HTTP ${r.status}` });
-    }
-    let data;
-    try { data = JSON.parse(body); }
-    catch {
-      console.error(`[steam/search] reponse non-JSON q="${q}" body=${body.slice(0, 200)}`);
-      return res.status(502).json({ error: 'Steam store: reponse non-JSON' });
+    let data = null, storeErr = null;
+    try {
+      const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'en-US,en;q=0.9' } });
+      const body = await r.text();
+      if (!r.ok) {
+        storeErr = `Steam store HTTP ${r.status}`;
+        console.error(`[steam/search] HTTP ${r.status} q="${q}" body=${body.slice(0, 200)}`);
+      } else {
+        try { data = JSON.parse(body); }
+        catch { storeErr = 'Steam store: reponse non-JSON'; console.error(`[steam/search] reponse non-JSON q="${q}" body=${body.slice(0, 200)}`); }
+      }
+    } catch (e) { storeErr = e.message; console.error(`[steam/search] echec reseau store q="${q}":`, e.message); }
+    // Repli : API officielle (clé requise) si le store a refusé
+    if (!data) {
+      const { apiKey } = getUserSteamCreds(req.user.id);
+      if (!apiKey) return res.status(502).json({ error: storeErr });
+      try {
+        data = { items: await searchSteamAppList(apiKey, q), total: undefined };
+        console.log(`[steam/search] repli GetAppList q="${q}" -> ${data.items.length}`);
+      } catch (e) {
+        console.error(`[steam/search] repli GetAppList echoue q="${q}":`, e.message);
+        return res.status(502).json({ error: `${storeErr} / ${e.message}` });
+      }
     }
     const lib = await getLibraryMap(req.user.id);
     const items = (data.items || []).map(g => {
