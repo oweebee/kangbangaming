@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '25mb' })); // notes avec images collées (base64) : le défaut de 100 ko renvoyait 413
 
 const PORT = process.env.PORT || 3001;
 const GLOBAL_STEAM_API_KEY = process.env.STEAM_API_KEY;

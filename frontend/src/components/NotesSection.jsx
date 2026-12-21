@@ -91,10 +91,32 @@ export default function NotesSection({ notes: externalNotesRaw = [], onSave, onS
         const file = item.getAsFile();
         if (!file) continue;
         const reader = new FileReader();
-        reader.onload = ev => setImages(prev => [
+        const push = dataUrl => setImages(prev => [
           ...prev,
-          { id: `img_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, dataUrl: ev.target.result }
+          { id: `img_${Date.now()}_${Math.random().toString(36).slice(2,6)}`, dataUrl }
         ]);
+        // Compression avant stockage : les notes partent en base64 dans le JSON du board,
+        // une capture brute (plusieurs Mo) faisait échouer la sauvegarde (413).
+        // Max 1920 px de côté, JPEG 85 %. En cas d'échec, image d'origine.
+        reader.onload = ev => {
+          const src = ev.target.result;
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const MAX = 1920;
+              const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+              const c = document.createElement('canvas');
+              c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+              const ctx = c.getContext('2d');
+              ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+              ctx.drawImage(img, 0, 0, c.width, c.height);
+              const out = c.toDataURL('image/jpeg', 0.85);
+              push(out.length < src.length ? out : src);
+            } catch { push(src); }
+          };
+          img.onerror = () => push(src);
+          img.src = src;
+        };
         reader.readAsDataURL(file);
         break;
       }
